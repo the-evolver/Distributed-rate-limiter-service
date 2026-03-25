@@ -1,0 +1,207 @@
+### ============================================================
+### Distributed Rate Limiter — API Test Collection
+### ============================================================
+### Use with:
+###   - IntelliJ HTTP Client (built-in)
+###   - VS Code REST Client extension
+###   - Any .http file compatible tool
+### ============================================================
+
+@baseUrl = http://localhost:8080/api
+
+### ─── HEALTH & STATUS ───
+
+### System Status
+GET {{baseUrl}}/v1/status
+Accept: application/json
+
+###
+
+### Health Check
+GET {{baseUrl}}/v1/status/health
+Accept: application/json
+
+###
+
+### Spring Actuator
+GET {{baseUrl}}/actuator/health
+Accept: application/json
+
+###
+
+### ─── DEMO ENDPOINTS (with @RateLimit) ───
+
+### Token Bucket: 10 req/min per IP
+GET {{baseUrl}}/v1/demo/public
+Accept: application/json
+
+###
+
+### Sliding Window: 5 req/5min (login protection)
+POST {{baseUrl}}/v1/demo/login
+Content-Type: application/json
+
+{
+  "username": "testuser",
+  "password": "testpass"
+}
+
+###
+
+### API Key Based: 100 req/min
+GET {{baseUrl}}/v1/demo/premium
+Accept: application/json
+X-API-Key: my-premium-key-123
+
+###
+
+### Per-User Per-Endpoint
+GET {{baseUrl}}/v1/demo/user-data
+Accept: application/json
+X-User-Id: user-42
+
+###
+
+### DB Rule Driven
+GET {{baseUrl}}/v1/demo/db-rule
+Accept: application/json
+
+###
+
+### Programmatic Check
+GET {{baseUrl}}/v1/demo/programmatic?key=manual-test-key
+Accept: application/json
+
+###
+
+### ─── RULE MANAGEMENT (CRUD) ───
+
+### List All Rules
+GET {{baseUrl}}/v1/rules
+Accept: application/json
+
+###
+
+### Get Rule by ID
+GET {{baseUrl}}/v1/rules/1
+Accept: application/json
+
+###
+
+### Create New Rule (Token Bucket)
+POST {{baseUrl}}/v1/rules
+Content-Type: application/json
+
+{
+  "ruleKey": "my-custom-api",
+  "ruleType": "KEY_BASED",
+  "algorithm": "TOKEN_BUCKET",
+  "maxRequests": 200,
+  "windowSeconds": 60,
+  "burstCapacity": 300,
+  "refillRate": 3.33,
+  "description": "Custom API rate limit - 200 req/min with burst to 300"
+}
+
+###
+
+### Create New Rule (Sliding Window)
+POST {{baseUrl}}/v1/rules
+Content-Type: application/json
+
+{
+  "ruleKey": "password-reset",
+  "ruleType": "IP_BASED",
+  "algorithm": "SLIDING_WINDOW",
+  "maxRequests": 3,
+  "windowSeconds": 3600,
+  "description": "Password reset: 3 attempts per hour per IP"
+}
+
+###
+
+### Update Rule
+PUT {{baseUrl}}/v1/rules/1
+Content-Type: application/json
+
+{
+  "ruleKey": "default",
+  "ruleType": "ENDPOINT_BASED",
+  "algorithm": "TOKEN_BUCKET",
+  "maxRequests": 150,
+  "windowSeconds": 60,
+  "burstCapacity": 200,
+  "refillRate": 2.5,
+  "description": "Updated default rule"
+}
+
+###
+
+### Toggle Rule Off
+PATCH {{baseUrl}}/v1/rules/1/toggle?enabled=false
+Accept: application/json
+
+###
+
+### Toggle Rule On
+PATCH {{baseUrl}}/v1/rules/1/toggle?enabled=true
+Accept: application/json
+
+###
+
+### Delete Rule
+DELETE {{baseUrl}}/v1/rules/5
+Accept: application/json
+
+###
+
+### ─── ADMIN OPERATIONS ───
+
+### Refresh Rule Cache
+POST {{baseUrl}}/v1/status/cache/refresh
+Accept: application/json
+
+###
+
+### Reset In-Memory Fallback
+POST {{baseUrl}}/v1/status/fallback/reset
+Accept: application/json
+
+###
+
+### ─── BURST TESTING ───
+### Run these rapidly to trigger rate limiting (429 responses)
+
+### Burst test 1
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 2
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 3
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 4
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 5
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 6
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 7
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 8
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 9
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 10
+GET {{baseUrl}}/v1/demo/public
+###
+### Burst test 11 (should return 429!)
+GET {{baseUrl}}/v1/demo/public
+###

@@ -1,0 +1,31 @@
+# ─── Build ───
+target/
+*.class
+*.jar
+*.war
+
+# ─── IDE ───
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+*.swp
+*~
+
+# ─── OS ───
+.DS_Store
+Thumbs.db
+
+# ─── Logs ───
+*.log
+logs/
+
+# ─── Docker volumes ───
+redis_data/
+mysql_data/
+
+# ─── Env ───
+.env
+.env.local

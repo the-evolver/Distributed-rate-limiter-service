@@ -1,0 +1,22 @@
+# ============================================================
+# PostgreSQL Profile (for Render / Fly.io)
+# ============================================================
+# Activate with: SPRING_PROFILES_ACTIVE=postgres
+
+spring:
+  config:
+    activate:
+      on-profile: postgres
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/rate_limiter_db}
+    driver-class-name: org.postgresql.Driver
+    username: ${SPRING_DATASOURCE_USERNAME:ratelimiter}
+    password: ${SPRING_DATASOURCE_PASSWORD:ratelimiter123}
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect

@@ -1,0 +1,134 @@
+# ============================================================
+# Distributed Rate Limiter - Configuration
+# ============================================================
+
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: distributed-rate-limiter
+
+  # ─── MySQL Configuration ───
+  datasource:
+    url: jdbc:mysql://localhost:3306/rate_limiter_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ratelimiter
+    password: ratelimiter123
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+    open-in-view: false
+
+  # ─── Redis Configuration ───
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 50
+          max-idle: 20
+          min-idle: 5
+          max-wait: 3000ms
+
+# ─── Rate Limiter Settings ───
+ratelimiter:
+  # Default algorithm: TOKEN_BUCKET or SLIDING_WINDOW
+  default-algorithm: TOKEN_BUCKET
+  # Default limits (used when no rule found in DB)
+  default-max-requests: 100
+  default-window-seconds: 60
+  # Token bucket defaults
+  default-burst-capacity: 120
+  default-refill-rate: 1.67
+  # Cache TTL for rules loaded from MySQL (seconds)
+  rule-cache-ttl-seconds: 300
+  # Enable/disable event logging
+  event-logging-enabled: true
+  # In-memory fallback settings
+  fallback:
+    enabled: true
+    max-size: 10000
+    expire-after-seconds: 120
+
+# ─── Circuit Breaker (Resilience4j) ───
+resilience4j:
+  circuitbreaker:
+    instances:
+      redisCircuitBreaker:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+        minimum-number-of-calls: 5
+        automatic-transition-from-open-to-half-open-enabled: true
+
+# ─── Actuator ───
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,circuitbreakers,circuitbreakerevents
+  health:
+    redis:
+      enabled: true
+    circuitbreakers:
+      enabled: true
+
+# ─── Logging ───
+logging:
+  level:
+    com.ratelimiter: DEBUG
+    org.springframework.data.redis: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
+---
+# ─── Docker Profile ───
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:mysql://mysql:3306/rate_limiter_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+  data:
+    redis:
+      host: redis
+
+---
+# ─── Test Profile ───
+spring:
+  config:
+    activate:
+      on-profile: test
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=MYSQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    database-platform: org.hibernate.dialect.H2Dialect
+  data:
+    redis:
+      host: localhost
+      port: 6370

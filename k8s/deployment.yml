@@ -1,0 +1,249 @@
+---
+# ============================================================
+# Kubernetes Deployment Manifests
+# ============================================================
+# Apply: kubectl apply -f k8s/
+# ============================================================
+
+# ─── Namespace ───
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rate-limiter
+---
+# ─── ConfigMap ───
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rate-limiter-config
+  namespace: rate-limiter
+data:
+  SPRING_PROFILES_ACTIVE: "docker"
+  SPRING_DATA_REDIS_HOST: "redis-service"
+  SPRING_DATA_REDIS_PORT: "6379"
+  RATELIMITER_DEFAULT_ALGORITHM: "TOKEN_BUCKET"
+  RATELIMITER_DEFAULT_MAX_REQUESTS: "100"
+  RATELIMITER_DEFAULT_WINDOW_SECONDS: "60"
+---
+# ─── Secret (base64 encoded) ───
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rate-limiter-secrets
+  namespace: rate-limiter
+type: Opaque
+data:
+  # ratelimiter123
+  SPRING_DATASOURCE_PASSWORD: cmF0ZWxpbWl0ZXIxMjM=
+  # ratelimiter
+  SPRING_DATASOURCE_USERNAME: cmF0ZWxpbWl0ZXI=
+---
+# ─── Redis Deployment ───
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: rate-limiter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.2-alpine
+          ports:
+            - containerPort: 6379
+          command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-service
+  namespace: rate-limiter
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+# ─── MySQL Deployment ───
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: rate-limiter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: "rootpass"
+            - name: MYSQL_DATABASE
+              value: "rate_limiter_db"
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rate-limiter-secrets
+                  key: SPRING_DATASOURCE_USERNAME
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rate-limiter-secrets
+                  key: SPRING_DATASOURCE_PASSWORD
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "200m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+          volumeMounts:
+            - name: mysql-storage
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      volumes:
+        - name: mysql-storage
+          persistentVolumeClaim:
+            claimName: mysql-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-pvc
+  namespace: rate-limiter
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-service
+  namespace: rate-limiter
+spec:
+  selector:
+    app: mysql
+  ports:
+    - port: 3306
+      targetPort: 3306
+---
+# ─── Rate Limiter Application ───
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rate-limiter-app
+  namespace: rate-limiter
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: rate-limiter-app
+  template:
+    metadata:
+      labels:
+        app: rate-limiter-app
+    spec:
+      containers:
+        - name: rate-limiter
+          image: YOUR_DOCKER_REGISTRY/distributed-rate-limiter:1.0.0
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: rate-limiter-config
+            - secretRef:
+                name: rate-limiter-secrets
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:mysql://mysql-service:3306/rate_limiter_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "200m"
+            limits:
+              memory: "512Mi"
+              cpu: "1000m"
+          readinessProbe:
+            httpGet:
+              path: /api/actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/actuator/health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rate-limiter-service
+  namespace: rate-limiter
+spec:
+  type: LoadBalancer
+  selector:
+    app: rate-limiter-app
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+# ─── HPA (Auto-scaling) ───
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: rate-limiter-hpa
+  namespace: rate-limiter
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: rate-limiter-app
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
